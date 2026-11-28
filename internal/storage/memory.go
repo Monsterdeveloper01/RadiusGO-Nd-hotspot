@@ -107,3 +107,26 @@ func (m *MemoryStore) GetActiveSessions() []*Session {
 	}
 	return list
 }
+
+func (m *MemoryStore) GetActiveSessionByUsername(username string) (*Session, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	for _, s := range m.sessions {
+		if s.Status == "active" && s.Username == username {
+			return s, nil
+		}
+	}
+	return nil, ErrSessionNotFound
+}
+
+func (m *MemoryStore) GetActiveSessionByID(sessionID string) (*Session, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	s, exists := m.sessions[sessionID]
+	if !exists || s.Status != "active" {
+		return nil, ErrSessionNotFound
+	}
+	return s, nil
+}

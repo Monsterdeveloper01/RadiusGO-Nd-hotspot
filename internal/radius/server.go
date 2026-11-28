@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"radius-core/internal/config"
+	"radius-core/internal/nas"
 	"radius-core/internal/storage"
 
 	"layeh.com/radius"
@@ -15,30 +16,30 @@ import (
 type Server struct {
 	cfg        *config.Config
 	store      storage.Store
+	nasMgr     *nas.Manager
 	authServer *radius.PacketServer
 	acctServer *radius.PacketServer
 }
 
-func NewServer(cfg *config.Config, store storage.Store) *Server {
-	secretSource := radius.StaticSecretSource(cfg.Secret)
-
+func NewServer(cfg *config.Config, store storage.Store, nasMgr *nas.Manager) *Server {
 	authServer := &radius.PacketServer{
 		Addr:         fmt.Sprintf(":%d", cfg.AuthPort),
 		Network:      "udp",
-		SecretSource: secretSource,
-		Handler:      HandleAuth(store, cfg.Secret),
+		SecretSource: nasMgr,
+		Handler:      HandleAuth(store, nasMgr),
 	}
 
 	acctServer := &radius.PacketServer{
 		Addr:         fmt.Sprintf(":%d", cfg.AcctPort),
 		Network:      "udp",
-		SecretSource: secretSource,
+		SecretSource: nasMgr,
 		Handler:      HandleAcct(store),
 	}
 
 	return &Server{
 		cfg:        cfg,
 		store:      store,
+		nasMgr:     nasMgr,
 		authServer: authServer,
 		acctServer: acctServer,
 	}

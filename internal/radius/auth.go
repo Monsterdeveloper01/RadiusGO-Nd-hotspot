@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"net"
 
+	"radius-core/internal/nas"
 	"radius-core/internal/storage"
 
 	"layeh.com/radius"
@@ -11,8 +12,8 @@ import (
 )
 
 const (
-	VendorMikrotik         uint32 = 14988
-	MikrotikRateLimitType  byte   = 8
+	VendorMikrotik        uint32 = 14988
+	MikrotikRateLimitType byte   = 8
 )
 
 // AddMikrotikRateLimit appends a Mikrotik-Rate-Limit VSA (e.g. "5M/5M") to the response packet
@@ -34,7 +35,7 @@ func AddMikrotikRateLimit(p *radius.Packet, rateLimit string) error {
 }
 
 // HandleAuth processes Access-Request (Port 1812) packets from MikroTik or other NAS
-func HandleAuth(store storage.Store, secret []byte) radius.HandlerFunc {
+func HandleAuth(store storage.Store, nasMgr *nas.Manager) radius.HandlerFunc {
 	return func(w radius.ResponseWriter, r *radius.Request) {
 		username := rfc2865.UserName_GetString(r.Packet)
 		clientIP, _, _ := net.SplitHostPort(r.RemoteAddr.String())
@@ -61,9 +62,10 @@ func HandleAuth(store storage.Store, secret []byte) radius.HandlerFunc {
 			return
 		}
 
-		// Verify PAP Password if present
+		// Verify PAP Password if present using the secret for this specific NAS
 		passwordAttr := rfc2865.UserPassword_Get(r.Packet)
 		if len(passwordAttr) > 0 {
+			secret := nasMgr.GetSecretForNAS(clientIP)
 			decryptedPassword, err := radius.UserPassword(passwordAttr, secret, r.Packet.Authenticator[:])
 			if err != nil || string(decryptedPassword) != user.Password {
 				slog.Warn("Access-Reject: Password mismatch", "username", username)

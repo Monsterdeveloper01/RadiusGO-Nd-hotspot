@@ -9,11 +9,13 @@ import (
 )
 
 type Config struct {
-	AuthPort int
-	AcctPort int
-	Secret   []byte
-	HTTPPort int
-	LogLevel string
+	AuthPort    int
+	AcctPort    int
+	Secret      []byte
+	HTTPPort    int
+	LogLevel    string
+	AllowedNAS  string
+	AllowAnyNAS bool
 }
 
 func Load() *Config {
@@ -32,12 +34,20 @@ func Load() *Config {
 		logLevel = "info"
 	}
 
+	allowedNAS := os.Getenv("RADIUS_ALLOWED_NAS")
+	allowAnyNAS := true
+	if val := os.Getenv("RADIUS_ALLOW_ANY_NAS"); val == "false" || val == "0" {
+		allowAnyNAS = false
+	}
+
 	return &Config{
-		AuthPort: authPort,
-		AcctPort: acctPort,
-		Secret:   []byte(secret),
-		HTTPPort: httpPort,
-		LogLevel: logLevel,
+		AuthPort:    authPort,
+		AcctPort:    acctPort,
+		Secret:      []byte(secret),
+		HTTPPort:    httpPort,
+		LogLevel:    logLevel,
+		AllowedNAS:  allowedNAS,
+		AllowAnyNAS: allowAnyNAS,
 	}
 }
 

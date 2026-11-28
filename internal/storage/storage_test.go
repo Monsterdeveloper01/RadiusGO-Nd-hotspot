@@ -1,0 +1,54 @@
+package storage_test
+
+import (
+	"testing"
+
+	"radius-core/internal/storage"
+)
+
+func TestMemoryStore_UserAndSession(t *testing.T) {
+	store := storage.NewMemoryStore()
+
+	// 1. Get user
+	user, err := store.GetUser("demo1")
+	if err != nil {
+		t.Fatalf("expected user demo1, got err: %v", err)
+	}
+	if user.RateLimit != "5M/5M" {
+		t.Fatalf("expected 5M/5M, got %s", user.RateLimit)
+	}
+
+	// 2. Start session
+	sess := &storage.Session{
+		SessionID: "sess-001",
+		Username:  "demo1",
+		NASIP:     "10.80.80.1",
+		ClientIP:  "192.168.88.50",
+	}
+	if err := store.StartSession(sess); err != nil {
+		t.Fatalf("failed to start session: %v", err)
+	}
+
+	// 3. Find active session by username
+	found, err := store.GetActiveSessionByUsername("demo1")
+	if err != nil || found.SessionID != "sess-001" {
+		t.Fatalf("expected to find active session by username, got: %v, err: %v", found, err)
+	}
+
+	// 4. Find active session by ID
+	foundID, err := store.GetActiveSessionByID("sess-001")
+	if err != nil || foundID.Username != "demo1" {
+		t.Fatalf("expected to find active session by ID, got: %v, err: %v", foundID, err)
+	}
+
+	// 5. Stop session
+	if err := store.StopSession("sess-001", 1000, 2000, 300); err != nil {
+		t.Fatalf("failed to stop session: %v", err)
+	}
+
+	// 6. Should no longer be active
+	_, err = store.GetActiveSessionByUsername("demo1")
+	if err != storage.ErrSessionNotFound {
+		t.Fatalf("expected ErrSessionNotFound, got %v", err)
+	}
+}

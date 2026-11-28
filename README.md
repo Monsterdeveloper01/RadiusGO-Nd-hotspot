@@ -9,7 +9,13 @@ Sistem RADIUS mandiri berbasis **Golang** yang dirancang khusus untuk menangani 
 - **Authentication (UDP 1812):** Validasi login cepat (PAP/CHAP) untuk Voucher & Pelanggan bulanan.
 - **MikroTik VSA Support:** Otomatis menyuntikkan `Mikrotik-Rate-Limit` (misal: `5M/5M`, `20M/20M`) dan `Session-Timeout`.
 - **Accounting (UDP 1813):** Mencatat sesi `Start`, `Interim-Update`, dan `Stop` untuk melacak kuota (bytes upload/download) dan durasi online.
-- **HTTP Management API (Port 8085):** Endpoint JSON bawaan untuk memantau status server dan daftar user yang sedang online (`/health` & `/sessions`).
+- **Multi-NAS Router Whitelist & Per-Router Secret:** Membatasi request RADIUS hanya dari router MikroTik terdaftar; otomatis menolak/discard paket dari IP liar.
+- **Real-Time Kick User (PoD / Disconnect-Request - UDP 3799 / RFC 3576):** Memutuskan koneksi voucher langsung di router MikroTik secara instan.
+- **HTTP Management API (Port 8085):**
+  - `GET /health`: Health check & uptime.
+  - `GET /sessions`: Daftar sesi online real-time.
+  - `POST /kick`: Trigger putus koneksi user ke router MikroTik.
+  - `GET /nas` & `POST /nas`: Manajemen router NAS yang diizinkan secara dinamis tanpa restart server.
 - **Memory Store Terbuka:** Menggunakan arsitektur interface `Store` yang siap disambungkan ke **Redis** atau **MySQL/PostgreSQL**.
 
 ---
@@ -20,19 +26,23 @@ Sistem RADIUS mandiri berbasis **Golang** yang dirancang khusus untuk menangani 
 Radius_GO/
 ├── cmd/
 │   └── server/
-│       └── main.go          # Entrypoint aplikasi & HTTP stats
+│       └── main.go          # Entrypoint aplikasi, HTTP endpoints (/health, /sessions, /kick, /nas)
 ├── internal/
 │   ├── config/
 │   │   └── config.go        # Manajemen env & konfigurasi port
+│   ├── nas/
+│   │   └── nas.go           # Multi-NAS whitelist & SecretSource provider
 │   ├── radius/
 │   │   ├── auth.go          # Handler Port 1812 (Access-Request -> Access-Accept/Reject)
 │   │   ├── acct.go          # Handler Port 1813 (Accounting-Request -> Start/Interim/Stop)
+│   │   ├── disconnect.go    # Client PoD / Disconnect-Request (RFC 3576 UDP 3799)
 │   │   └── server.go        # Dual UDP server runner dengan graceful shutdown
 │   └── storage/
 │       ├── storage.go       # Interface Store AAA
 │       └── memory.go        # In-memory thread-safe store + demo user
 ├── .env.example
 ├── .env
+├── .gitignore
 ├── go.mod
 └── README.md
 ```
@@ -82,3 +92,9 @@ Server sudah dilengkapi akun demo di memori untuk pengujian langsung:
    - Centang **Use RADIUS**
    - Centang **Accounting**
    - Interim Update: `00:02:00` (update setiap 2 menit)
+
+3. Aktifkan **RADIUS Incoming (CoA / Disconnect-Request)** di MikroTik:
+   - Di Winbox -> Masuk menu **RADIUS** -> Klik tombol **Incoming**:
+   - Centang **Accept**
+   - Port: `3799`
+   *(Pengaturan ini wajib aktif agar fitur Kick User / PoD dari Radius-Go dapat memutuskan koneksi voucher di MikroTik secara instan).*

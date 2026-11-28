@@ -42,4 +42,6 @@ type Store interface {
 	UpdateSession(s *Session) error
 	StopSession(sessionID string, bytesIn, bytesOut uint64, sessionTime uint32) error
 	GetActiveSessions() []*Session
+	GetActiveSessionByUsername(username string) (*Session, error)
+	GetActiveSessionByID(sessionID string) (*Session, error)
 }
