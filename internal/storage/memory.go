@@ -17,26 +17,34 @@ func NewMemoryStore() *MemoryStore {
 		sessions: make(map[string]*Session),
 	}
 
-	// Pre-seed some demo vouchers for immediate testing (using 'go' prefix)
-	store.users["go1234"] = &User{
-		Username:       "go1234",
-		Password:       "1234",
+	// Pre-seed demo vouchers for immediate testing (using 'n#d###' pattern, username == password)
+	store.users["n1d842"] = &User{
+		Username:       "n1d842",
+		Password:       "n1d842",
 		RateLimit:      "5M/5M",
 		SessionTimeout: 3600, // 1 hour
 		IsActive:       true,
 	}
-	store.users["goa234"] = &User{
-		Username:       "goa234",
-		Password:       "a234",
+	store.users["nad992"] = &User{
+		Username:       "nad992",
+		Password:       "nad992",
 		RateLimit:      "10M/10M",
 		SessionTimeout: 7200, // 2 hours
 		IsActive:       true,
 	}
-	store.users["go_vip"] = &User{
-		Username:       "go_vip",
-		Password:       "vip123",
+	store.users["n8dvip"] = &User{
+		Username:       "n8dvip",
+		Password:       "n8dvip",
 		RateLimit:      "20M/20M",
 		SessionTimeout: 86400, // 24 hours
+		IsActive:       true,
+	}
+	// Backward compatible voucher
+	store.users["go1234"] = &User{
+		Username:       "go1234",
+		Password:       "go1234",
+		RateLimit:      "5M/5M",
+		SessionTimeout: 3600,
 		IsActive:       true,
 	}
 

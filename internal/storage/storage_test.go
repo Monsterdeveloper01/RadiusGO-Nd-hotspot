@@ -10,9 +10,9 @@ func TestMemoryStore_UserAndSession(t *testing.T) {
 	store := storage.NewMemoryStore()
 
 	// 1. Get user
-	user, err := store.GetUser("go1234")
+	user, err := store.GetUser("n1d842")
 	if err != nil {
-		t.Fatalf("expected user go1234, got err: %v", err)
+		t.Fatalf("expected user n1d842, got err: %v", err)
 	}
 	if user.RateLimit != "5M/5M" {
 		t.Fatalf("expected 5M/5M, got %s", user.RateLimit)
@@ -21,7 +21,7 @@ func TestMemoryStore_UserAndSession(t *testing.T) {
 	// 2. Start session
 	sess := &storage.Session{
 		SessionID: "sess-001",
-		Username:  "go1234",
+		Username:  "n1d842",
 		NASIP:     "10.80.80.1",
 		ClientIP:  "192.168.88.50",
 	}
@@ -30,14 +30,14 @@ func TestMemoryStore_UserAndSession(t *testing.T) {
 	}
 
 	// 3. Find active session by username
-	found, err := store.GetActiveSessionByUsername("go1234")
+	found, err := store.GetActiveSessionByUsername("n1d842")
 	if err != nil || found.SessionID != "sess-001" {
 		t.Fatalf("expected to find active session by username, got: %v, err: %v", found, err)
 	}
 
 	// 4. Find active session by ID
 	foundID, err := store.GetActiveSessionByID("sess-001")
-	if err != nil || foundID.Username != "go1234" {
+	if err != nil || foundID.Username != "n1d842" {
 		t.Fatalf("expected to find active session by ID, got: %v, err: %v", foundID, err)
 	}
 
@@ -47,7 +47,7 @@ func TestMemoryStore_UserAndSession(t *testing.T) {
 	}
 
 	// 6. Should no longer be active
-	_, err = store.GetActiveSessionByUsername("go1234")
+	_, err = store.GetActiveSessionByUsername("n1d842")
 	if err != storage.ErrSessionNotFound {
 		t.Fatalf("expected ErrSessionNotFound, got %v", err)
 	}

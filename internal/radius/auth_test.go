@@ -1,7 +1,6 @@
 package radius_test
 
 import (
-	"strings"
 	"testing"
 	"time"
 
@@ -9,26 +8,31 @@ import (
 )
 
 func TestPrefixValidation(t *testing.T) {
-	prefix := "go"
 	tests := []struct {
+		pattern  string
 		username string
 		valid    bool
 	}{
-		{"go1234", true},
-		{"goa234", true},
-		{"GO9988", true},
-		{"Go_Fast", true},
-		{"123456", false},
-		{"rl_user", false},
-		{"admin", false},
+		// Pattern n#d###
+		{"n#d###", "n1d842", true},
+		{"n#d###", "nad992", true},
+		{"n#d###", "N1D842", true},
+		{"n#d###", "123456", false},
+		{"n#d###", "rl_user", false},
+		{"n#d###", "admin", false},
+
+		// Legacy go prefix
+		{"go", "go1234", true},
+		{"go", "goa234", true},
+		{"go", "GO9988", true},
+		{"go", "Go_Fast", true},
+		{"go", "123456", false},
 	}
 
 	for _, tt := range tests {
-		cleanUser := strings.ToLower(strings.TrimSpace(tt.username))
-		cleanPrefix := strings.ToLower(strings.TrimSpace(prefix))
-		match := strings.HasPrefix(cleanUser, cleanPrefix)
+		match := radius.MatchVoucher(tt.pattern, tt.username)
 		if match != tt.valid {
-			t.Errorf("username %s: expected match %v, got %v", tt.username, tt.valid, match)
+			t.Errorf("pattern %s with username %s: expected %v, got %v", tt.pattern, tt.username, tt.valid, match)
 		}
 	}
 }

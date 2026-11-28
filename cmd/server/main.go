@@ -303,7 +303,7 @@ func printBanner(cfg *config.Config) {
 		"http_addr", fmt.Sprintf("%s:%d", cfg.HTTPHost, cfg.HTTPPort),
 		"allow_any_nas", cfg.AllowAnyNAS,
 		"auth_token_set", cfg.APIToken != "",
-		"voucher_prefix", cfg.VoucherPrefix,
+		"voucher_pattern", cfg.VoucherPattern,
 	)
 
 	if string(cfg.Secret) == "testing123" {

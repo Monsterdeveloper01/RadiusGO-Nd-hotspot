@@ -26,14 +26,14 @@ func NewServer(cfg *config.Config, store storage.Store, nasMgr *nas.Manager) *Se
 		Addr:         fmt.Sprintf(":%d", cfg.AuthPort),
 		Network:      "udp",
 		SecretSource: nasMgr,
-		Handler:      HandleAuth(store, nasMgr, cfg.VoucherPrefix),
+		Handler:      HandleAuth(store, nasMgr, cfg.VoucherPattern),
 	}
 
 	acctServer := &radius.PacketServer{
 		Addr:         fmt.Sprintf(":%d", cfg.AcctPort),
 		Network:      "udp",
 		SecretSource: nasMgr,
-		Handler:      HandleAcct(store, cfg.VoucherPrefix),
+		Handler:      HandleAcct(store, cfg.VoucherPattern),
 	}
 
 	return &Server{
