@@ -1,0 +1,52 @@
+package config
+
+import (
+	"log/slog"
+	"os"
+	"strconv"
+
+	"github.com/joho/godotenv"
+)
+
+type Config struct {
+	AuthPort int
+	AcctPort int
+	Secret   []byte
+	HTTPPort int
+	LogLevel string
+}
+
+func Load() *Config {
+	// Load .env if present (ignore error if missing, fallback to system env)
+	_ = godotenv.Load()
+
+	authPort := getEnvInt("RADIUS_AUTH_PORT", 1812)
+	acctPort := getEnvInt("RADIUS_ACCT_PORT", 1813)
+	secret := os.Getenv("RADIUS_SECRET")
+	if secret == "" {
+		secret = "testing123"
+	}
+	httpPort := getEnvInt("HTTP_PORT", 8085)
+	logLevel := os.Getenv("LOG_LEVEL")
+	if logLevel == "" {
+		logLevel = "info"
+	}
+
+	return &Config{
+		AuthPort: authPort,
+		AcctPort: acctPort,
+		Secret:   []byte(secret),
+		HTTPPort: httpPort,
+		LogLevel: logLevel,
+	}
+}
+
+func getEnvInt(key string, fallback int) int {
+	if val := os.Getenv(key); val != "" {
+		if n, err := strconv.Atoi(val); err == nil {
+			return n
+		}
+		slog.Warn("Invalid integer in env, using fallback", "key", key, "fallback", fallback)
+	}
+	return fallback
+}
