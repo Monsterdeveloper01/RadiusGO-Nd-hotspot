@@ -9,15 +9,16 @@ import (
 )
 
 type Config struct {
-	AuthPort    int
-	AcctPort    int
-	Secret      []byte
-	HTTPHost    string
-	HTTPPort    int
-	APIToken    string
-	LogLevel    string
-	AllowedNAS  string
-	AllowAnyNAS bool
+	AuthPort      int
+	AcctPort      int
+	Secret        []byte
+	HTTPHost      string
+	HTTPPort      int
+	APIToken      string
+	LogLevel      string
+	AllowedNAS    string
+	AllowAnyNAS   bool
+	VoucherPrefix string
 }
 
 func Load() *Config {
@@ -49,16 +50,22 @@ func Load() *Config {
 		allowAnyNAS = false
 	}
 
+	voucherPrefix := os.Getenv("VOUCHER_PREFIX")
+	if voucherPrefix == "" {
+		voucherPrefix = "go"
+	}
+
 	return &Config{
-		AuthPort:    authPort,
-		AcctPort:    acctPort,
-		Secret:      []byte(secret),
-		HTTPHost:    httpHost,
-		HTTPPort:    httpPort,
-		APIToken:    apiToken,
-		LogLevel:    logLevel,
-		AllowedNAS:  allowedNAS,
-		AllowAnyNAS: allowAnyNAS,
+		AuthPort:      authPort,
+		AcctPort:      acctPort,
+		Secret:        []byte(secret),
+		HTTPHost:      httpHost,
+		HTTPPort:      httpPort,
+		APIToken:      apiToken,
+		LogLevel:      logLevel,
+		AllowedNAS:    allowedNAS,
+		AllowAnyNAS:   allowAnyNAS,
+		VoucherPrefix: voucherPrefix,
 	}
 }
 

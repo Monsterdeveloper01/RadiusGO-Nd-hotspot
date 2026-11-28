@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"strings"
 	"sync"
 	"time"
 
@@ -95,7 +96,7 @@ func AddMikrotikRateLimit(p *radius.Packet, rateLimit string) error {
 }
 
 // HandleAuth processes Access-Request (Port 1812) packets from MikroTik or other NAS
-func HandleAuth(store storage.Store, nasMgr *nas.Manager) radius.HandlerFunc {
+func HandleAuth(store storage.Store, nasMgr *nas.Manager, voucherPrefix string) radius.HandlerFunc {
 	// Rate limit: max 10 failed login attempts per username/NAS within 1 minute
 	rateLimiter := NewAuthRateLimiter(10, 1*time.Minute)
 
@@ -114,6 +115,19 @@ func HandleAuth(store storage.Store, nasMgr *nas.Manager) radius.HandlerFunc {
 			_ = rfc2865.ReplyMessage_AddString(reject, "Missing User-Name")
 			_ = w.Write(reject)
 			return
+		}
+
+		// Prefix Validation: Only handle vouchers starting with configured prefix (e.g. "go1234", "goa234")
+		if voucherPrefix != "" {
+			cleanUser := strings.ToLower(strings.TrimSpace(username))
+			cleanPrefix := strings.ToLower(strings.TrimSpace(voucherPrefix))
+			if !strings.HasPrefix(cleanUser, cleanPrefix) {
+				slog.Warn("Access-Reject: Non-matching voucher prefix", "username", username, "expected_prefix", voucherPrefix)
+				reject := r.Response(radius.CodeAccessReject)
+				_ = rfc2865.ReplyMessage_AddString(reject, fmt.Sprintf("Voucher must start with prefix '%s'", voucherPrefix))
+				_ = w.Write(reject)
+				return
+			}
 		}
 
 		rateKey := fmt.Sprintf("%s@%s", username, clientIP)

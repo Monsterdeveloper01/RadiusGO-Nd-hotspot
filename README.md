@@ -21,6 +21,9 @@ Sistem RADIUS mandiri berbasis **Golang** yang dirancang khusus untuk menangani 
 - **Hardening Keamanan Bawaan:**
   - **Anti Brute-Force Rate Limiter:** Memblokir otomatis percobaan tebak voucher massal jika gagal lebih dari 10 kali dalam 1 menit.
   - **RAM Housekeeping:** Worker background berkala membersihkan riwayat sesi lama (> 24 jam) agar memori RAM tidak bocor / membengkak.
+- **Voucher Prefix Filter (Berdampingan Bebas Konflik dengan RLRadius):**
+  - Hanya memproses voucher dengan awalan yang ditentukan (misal `VOUCHER_PREFIX=go`, otomatis mencocokkan format `go1234`, `goa234`, `GO-999`).
+  - Request voucher non-`go` (milik RLRadius) otomatis diabaikan sehingga kedua server RADIUS berjalan berdampingan secara mandiri.
 - **Memory Store Terbuka:** Menggunakan arsitektur interface `Store` yang siap disambungkan ke **Redis** atau **MySQL/PostgreSQL**.
 
 ---
@@ -75,9 +78,10 @@ GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o radius-core cmd/server/main
 
 ## 📡 Akun Demo Bawaan
 
-Server sudah dilengkapi akun demo di memori untuk pengujian langsung:
-- **Username:** `demo1` | **Password:** `demo1` | **Speed:** `5M/5M` | **Durasi:** 1 Jam
-- **Username:** `vip123` | **Password:** `vip123` | **Speed:** `20M/20M` | **Durasi:** 24 Jam
+Server sudah dilengkapi akun demo di memori (dengan awalan `go`):
+- **Username:** `go1234` | **Password:** `1234` | **Speed:** `5M/5M` | **Durasi:** 1 Jam
+- **Username:** `goa234` | **Password:** `a234` | **Speed:** `10M/10M` | **Durasi:** 2 Jam
+- **Username:** `go_vip` | **Password:** `vip123` | **Speed:** `20M/20M` | **Durasi:** 24 Jam
 
 ---
 

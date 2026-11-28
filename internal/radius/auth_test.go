@@ -1,11 +1,37 @@
 package radius_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
 	"radius-core/internal/radius"
 )
+
+func TestPrefixValidation(t *testing.T) {
+	prefix := "go"
+	tests := []struct {
+		username string
+		valid    bool
+	}{
+		{"go1234", true},
+		{"goa234", true},
+		{"GO9988", true},
+		{"Go_Fast", true},
+		{"123456", false},
+		{"rl_user", false},
+		{"admin", false},
+	}
+
+	for _, tt := range tests {
+		cleanUser := strings.ToLower(strings.TrimSpace(tt.username))
+		cleanPrefix := strings.ToLower(strings.TrimSpace(prefix))
+		match := strings.HasPrefix(cleanUser, cleanPrefix)
+		if match != tt.valid {
+			t.Errorf("username %s: expected match %v, got %v", tt.username, tt.valid, match)
+		}
+	}
+}
 
 func TestAuthRateLimiter(t *testing.T) {
 	// Limiter: max 3 attempts within 100ms

@@ -3,6 +3,7 @@ package radius
 import (
 	"log/slog"
 	"net"
+	"strings"
 
 	"radius-core/internal/storage"
 
@@ -12,7 +13,7 @@ import (
 )
 
 // HandleAcct processes Accounting-Request (Port 1813) packets from MikroTik or other NAS
-func HandleAcct(store storage.Store) radius.HandlerFunc {
+func HandleAcct(store storage.Store, voucherPrefix string) radius.HandlerFunc {
 	return func(w radius.ResponseWriter, r *radius.Request) {
 		statusType := rfc2866.AcctStatusType_Get(r.Packet)
 		sessionID := rfc2866.AcctSessionID_GetString(r.Packet)
@@ -24,6 +25,17 @@ func HandleAcct(store storage.Store) radius.HandlerFunc {
 		bytesIn := uint64(rfc2866.AcctInputOctets_Get(r.Packet))
 		bytesOut := uint64(rfc2866.AcctOutputOctets_Get(r.Packet))
 		sessionTime := uint32(rfc2866.AcctSessionTime_Get(r.Packet))
+
+		// If username does not match our voucher prefix, acknowledge and ignore
+		if voucherPrefix != "" {
+			cleanUser := strings.ToLower(strings.TrimSpace(username))
+			cleanPrefix := strings.ToLower(strings.TrimSpace(voucherPrefix))
+			if !strings.HasPrefix(cleanUser, cleanPrefix) {
+				response := r.Response(radius.CodeAccountingResponse)
+				_ = w.Write(response)
+				return
+			}
+		}
 
 		nasIPStr := ""
 		if nasIP != nil {
