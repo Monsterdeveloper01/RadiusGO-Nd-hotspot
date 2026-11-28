@@ -18,6 +18,23 @@ type Client struct {
 	CoAPort int    `json:"coa_port"` // UDP port for Disconnect-Request / PoD (default 3799)
 }
 
+// ClientResponse is a safe DTO that masks the router shared secret from HTTP JSON responses
+type ClientResponse struct {
+	Name            string `json:"name"`
+	IP              string `json:"ip"`
+	HasCustomSecret bool   `json:"has_custom_secret"`
+	CoAPort         int    `json:"coa_port"`
+}
+
+func (c *Client) ToResponse() ClientResponse {
+	return ClientResponse{
+		Name:            c.Name,
+		IP:              c.IP,
+		HasCustomSecret: c.Secret != "",
+		CoAPort:         c.CoAPort,
+	}
+}
+
 // Manager stores authorized NAS clients and implements layeh.com/radius.SecretSource
 type Manager struct {
 	mu         sync.RWMutex
@@ -69,6 +86,17 @@ func (m *Manager) ListClients() []*Client {
 	list := make([]*Client, 0, len(m.clients))
 	for _, c := range m.clients {
 		list = append(list, c)
+	}
+	return list
+}
+
+// ListSafeClients returns a list of registered NAS clients with secrets masked
+func (m *Manager) ListSafeClients() []ClientResponse {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	list := make([]ClientResponse, 0, len(m.clients))
+	for _, c := range m.clients {
+		list = append(list, c.ToResponse())
 	}
 	return list
 }

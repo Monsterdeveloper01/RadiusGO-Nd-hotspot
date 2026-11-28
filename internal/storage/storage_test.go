@@ -51,4 +51,10 @@ func TestMemoryStore_UserAndSession(t *testing.T) {
 	if err != storage.ErrSessionNotFound {
 		t.Fatalf("expected ErrSessionNotFound, got %v", err)
 	}
+
+	// 7. Test Cleanup of stopped sessions (cleanup sessions stopped > 0 duration)
+	purged := store.CleanupStoppedSessions(0)
+	if purged != 1 {
+		t.Fatalf("expected 1 purged session, got %d", purged)
+	}
 }

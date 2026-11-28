@@ -74,7 +74,34 @@ type KickRequest struct {
 func startHTTPServer(ctx context.Context, cfg *config.Config, store storage.Store, nasMgr *nas.Manager) {
 	mux := http.NewServeMux()
 
-	// 1. Health check
+	// requireAuth protects internal management endpoints with a Bearer token or X-API-Key header
+	requireAuth := func(next http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if cfg.APIToken != "" {
+				authHeader := r.Header.Get("Authorization")
+				apiKey := r.Header.Get("X-API-Key")
+
+				provided := ""
+				if strings.HasPrefix(authHeader, "Bearer ") {
+					provided = strings.TrimPrefix(authHeader, "Bearer ")
+				} else if apiKey != "" {
+					provided = apiKey
+				}
+
+				if provided != cfg.APIToken {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusUnauthorized)
+					_ = json.NewEncoder(w).Encode(map[string]any{
+						"error": "unauthorized: missing or invalid API token",
+					})
+					return
+				}
+			}
+			next(w, r)
+		}
+	}
+
+	// 1. Health check (Public ping for uptime monitors)
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
@@ -83,18 +110,18 @@ func startHTTPServer(ctx context.Context, cfg *config.Config, store storage.Stor
 		})
 	})
 
-	// 2. Active online sessions list
-	mux.HandleFunc("/sessions", func(w http.ResponseWriter, r *http.Request) {
+	// 2. Active online sessions list (Protected)
+	mux.HandleFunc("/sessions", requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		sessions := store.GetActiveSessions()
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"total_online": len(sessions),
 			"sessions":     sessions,
 		})
-	})
+	}))
 
-	// 3. Kick User / PoD (Packet of Disconnect - RFC 3576 / RFC 5176)
-	mux.HandleFunc("/kick", func(w http.ResponseWriter, r *http.Request) {
+	// 3. Kick User / PoD (Packet of Disconnect - RFC 3576 / RFC 5176) (Protected)
+	mux.HandleFunc("/kick", requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.Method != http.MethodPost {
 			w.WriteHeader(http.StatusMethodNotAllowed)
@@ -176,15 +203,16 @@ func startHTTPServer(ctx context.Context, cfg *config.Config, store storage.Stor
 			"session_id": session.SessionID,
 			"nas_ip":     nasIP,
 		})
-	})
+	}))
 
-	// 4. NAS Whitelist Management API (/nas)
-	mux.HandleFunc("/nas", func(w http.ResponseWriter, r *http.Request) {
+	// 4. NAS Whitelist Management API (/nas) (Protected)
+	mux.HandleFunc("/nas", requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.Method {
 		case http.MethodGet:
+			// Mask shared secret from output to prevent credentials leakage
 			_ = json.NewEncoder(w).Encode(map[string]any{
-				"total": nasMgr.ListClients(),
+				"clients": nasMgr.ListSafeClients(),
 			})
 		case http.MethodPost:
 			var client nas.Client
@@ -197,7 +225,7 @@ func startHTTPServer(ctx context.Context, cfg *config.Config, store storage.Stor
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"success": true,
 				"message": "NAS client registered successfully",
-				"client":  client,
+				"client":  client.ToResponse(),
 			})
 		case http.MethodDelete:
 			ip := strings.TrimSpace(r.URL.Query().Get("ip"))
@@ -216,15 +244,36 @@ func startHTTPServer(ctx context.Context, cfg *config.Config, store storage.Stor
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			_ = json.NewEncoder(w).Encode(map[string]any{"error": "method not allowed"})
 		}
-	})
+	}))
 
+	// Housekeeping worker: Purge stopped sessions older than 24 hours to prevent RAM exhaustion
+	go func() {
+		ticker := time.NewTicker(30 * time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				purged := store.CleanupStoppedSessions(24 * time.Hour)
+				if purged > 0 {
+					slog.Info("Housekeeping: Purged expired sessions from memory", "count", purged)
+				}
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+
+	httpAddr := fmt.Sprintf("%s:%d", cfg.HTTPHost, cfg.HTTPPort)
 	httpServer := &http.Server{
-		Addr:    fmt.Sprintf(":%d", cfg.HTTPPort),
+		Addr:    httpAddr,
 		Handler: mux,
 	}
 
 	go func() {
-		slog.Info("HTTP Management API ready", "addr", fmt.Sprintf("http://localhost:%d", cfg.HTTPPort))
+		slog.Info("HTTP Management API ready", "addr", fmt.Sprintf("http://%s", httpAddr))
+		if cfg.APIToken == "" {
+			slog.Warn("SECURITY WARNING: HTTP_API_TOKEN is not set in .env. Management API is currently unprotected!")
+		}
 		if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			slog.Warn("HTTP server error", "err", err)
 		}
@@ -251,8 +300,15 @@ func printBanner(cfg *config.Config) {
 	slog.Info("Configuration loaded",
 		"auth_port", cfg.AuthPort,
 		"acct_port", cfg.AcctPort,
-		"secret", string(cfg.Secret),
-		"http_port", cfg.HTTPPort,
+		"http_addr", fmt.Sprintf("%s:%d", cfg.HTTPHost, cfg.HTTPPort),
 		"allow_any_nas", cfg.AllowAnyNAS,
+		"auth_token_set", cfg.APIToken != "",
 	)
+
+	if string(cfg.Secret) == "testing123" {
+		slog.Warn("SECURITY WARNING: Using default RADIUS_SECRET ('testing123'). Change this in .env for production!")
+	}
+	if cfg.AllowAnyNAS {
+		slog.Warn("SECURITY NOTICE: RADIUS_ALLOW_ANY_NAS is enabled. Set to false in production to enforce router IP whitelist.")
+	}
 }

@@ -130,3 +130,19 @@ func (m *MemoryStore) GetActiveSessionByID(sessionID string) (*Session, error) {
 	}
 	return s, nil
 }
+
+// CleanupStoppedSessions purges old stopped sessions from memory to prevent unbounded RAM growth (DoS/OOM)
+func (m *MemoryStore) CleanupStoppedSessions(maxAge time.Duration) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	now := time.Now()
+	purged := 0
+	for id, s := range m.sessions {
+		if s.Status == "stopped" && !s.StopTime.IsZero() && now.Sub(s.StopTime) >= maxAge {
+			delete(m.sessions, id)
+			purged++
+		}
+	}
+	return purged
+}

@@ -12,7 +12,9 @@ type Config struct {
 	AuthPort    int
 	AcctPort    int
 	Secret      []byte
+	HTTPHost    string
 	HTTPPort    int
+	APIToken    string
 	LogLevel    string
 	AllowedNAS  string
 	AllowAnyNAS bool
@@ -28,7 +30,14 @@ func Load() *Config {
 	if secret == "" {
 		secret = "testing123"
 	}
+	
+	httpHost := os.Getenv("HTTP_HOST")
+	if httpHost == "" {
+		httpHost = "127.0.0.1" // Secure by default: bind to localhost
+	}
 	httpPort := getEnvInt("HTTP_PORT", 8085)
+	apiToken := os.Getenv("HTTP_API_TOKEN")
+
 	logLevel := os.Getenv("LOG_LEVEL")
 	if logLevel == "" {
 		logLevel = "info"
@@ -44,7 +53,9 @@ func Load() *Config {
 		AuthPort:    authPort,
 		AcctPort:    acctPort,
 		Secret:      []byte(secret),
+		HTTPHost:    httpHost,
 		HTTPPort:    httpPort,
+		APIToken:    apiToken,
 		LogLevel:    logLevel,
 		AllowedNAS:  allowedNAS,
 		AllowAnyNAS: allowAnyNAS,

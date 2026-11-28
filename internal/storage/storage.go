@@ -44,4 +44,5 @@ type Store interface {
 	GetActiveSessions() []*Session
 	GetActiveSessionByUsername(username string) (*Session, error)
 	GetActiveSessionByID(sessionID string) (*Session, error)
+	CleanupStoppedSessions(maxAge time.Duration) int
 }
