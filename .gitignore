@@ -6,7 +6,6 @@
 *.dylib
 bin/
 dist/
-radius-core
 radius-server
 
 # Environment variables
