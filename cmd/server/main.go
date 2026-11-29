@@ -6,9 +6,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -294,6 +297,86 @@ func startHTTPServer(ctx context.Context, cfg *config.Config, store storage.Stor
 		}
 	}))
 
+	// 5. NAS Ping / Connectivity Probe API (/nas/ping) (Protected)
+	mux.HandleFunc("/nas/ping", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": "method not allowed, use POST"})
+			return
+		}
+
+		var req struct {
+			IP      string `json:"ip"`
+			Name    string `json:"name"`
+			CoAPort int    `json:"coa_port"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+
+		targetIP := strings.TrimSpace(req.IP)
+		targetName := strings.TrimSpace(req.Name)
+		coaPort := req.CoAPort
+		if coaPort <= 0 {
+			coaPort = 3799
+		}
+
+		if targetIP == "" {
+			// If no specific IP provided, pick the first registered NAS client
+			safeList := nasMgr.ListSafeClients()
+			if len(safeList) > 0 {
+				targetIP = safeList[0].IP
+				if targetName == "" {
+					targetName = safeList[0].Name
+				}
+				if safeList[0].CoAPort > 0 {
+					coaPort = safeList[0].CoAPort
+				}
+			}
+		}
+
+		if targetIP == "" {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": false,
+				"error":   "IP address required, or register a NAS client first",
+			})
+			return
+		}
+
+		if targetName == "" {
+			targetName = targetIP
+		}
+
+		alive, latency, probeType := pingRouter(r.Context(), targetIP, coaPort)
+		if alive {
+			msg := fmt.Sprintf("Koneksi ke MikroTik '%s' (%s) terhubung! Latensi: %v (%s)", targetName, targetIP, latency, probeType)
+			store.RecordEvent("NAS-Probe", "Success", "Router Check", targetIP, msg)
+			slog.Info("NAS Probe Succeeded", "ip", targetIP, "latency", latency, "probe", probeType)
+
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success":    true,
+				"ip":         targetIP,
+				"name":       targetName,
+				"latency":    latency.String(),
+				"latency_ms": latency.Milliseconds(),
+				"probe_type": probeType,
+				"message":    msg,
+			})
+			return
+		}
+
+		failMsg := fmt.Sprintf("MikroTik '%s' (%s) tidak merespons (Unreachable / Timeout)", targetName, targetIP)
+		store.RecordEvent("NAS-Probe", "Failed", "Router Check", targetIP, failMsg)
+		slog.Warn("NAS Probe Failed", "ip", targetIP)
+
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"success": false,
+			"ip":      targetIP,
+			"name":    targetName,
+			"error":   failMsg,
+		})
+	}))
+
 	// Housekeeping worker: Purge stopped sessions older than 24 hours to prevent RAM exhaustion
 	go func() {
 		ticker := time.NewTicker(30 * time.Minute)
@@ -360,4 +443,40 @@ func printBanner(cfg *config.Config) {
 	if cfg.AllowAnyNAS {
 		slog.Warn("SECURITY NOTICE: RADIUS_ALLOW_ANY_NAS is enabled. Set to false in production to enforce router IP whitelist.")
 	}
+}
+
+// pingRouter probes a MikroTik router using ICMP echo or management TCP ports
+func pingRouter(ctx context.Context, ip string, coaPort int) (bool, time.Duration, string) {
+	start := time.Now()
+
+	// 1. Try ICMP Ping
+	var cmd *exec.Cmd
+	if runtime.GOOS == "windows" {
+		cmd = exec.CommandContext(ctx, "ping", "-n", "1", "-w", "1500", ip)
+	} else {
+		cmd = exec.CommandContext(ctx, "ping", "-c", "1", "-W", "2", ip)
+	}
+
+	if err := cmd.Run(); err == nil {
+		duration := time.Since(start).Round(time.Millisecond)
+		return true, duration, "ICMP Echo Reply"
+	}
+
+	// 2. Fallback: Probe common MikroTik management ports (8291 Winbox, 8728 API, 80 Web, 443 SSL, 22 SSH)
+	ports := []int{8291, 8728, 80, 443, 22}
+	if coaPort > 0 && coaPort != 3799 {
+		ports = append([]int{coaPort}, ports...)
+	}
+
+	dialer := net.Dialer{Timeout: 1 * time.Second}
+	for _, port := range ports {
+		conn, err := dialer.DialContext(ctx, "tcp", fmt.Sprintf("%s:%d", ip, port))
+		if err == nil {
+			_ = conn.Close()
+			duration := time.Since(start).Round(time.Millisecond)
+			return true, duration, fmt.Sprintf("TCP Port %d Reachable", port)
+		}
+	}
+
+	return false, 0, "Unreachable"
 }
