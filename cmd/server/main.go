@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -43,13 +44,44 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// Initialize storage (In-memory for fast demo, expandable to Redis / Postgres)
-	store := storage.NewMemoryStore()
+	// Initialize storage (MySQL backed with automatic fallback to MemoryStore)
+	var store storage.Store
+	if cfg.StorageDriver == "mysql" && cfg.MySQLDSN() != "" {
+		mysqlStore, err := storage.NewMySQLStore(cfg.MySQLDSN())
+		if err != nil {
+			slog.Warn("Failed to connect to MySQL database, falling back to MemoryStore", "err", err)
+			store = storage.NewMemoryStore()
+		} else {
+			defer mysqlStore.Close()
+			store = mysqlStore
+			slog.Info("Storage engine: MySQL database active", "db", cfg.DBDatabase)
+		}
+	} else {
+		store = storage.NewMemoryStore()
+		slog.Info("Storage engine: In-Memory Store active")
+	}
 
 	// Initialize NAS Manager (Multi-NAS Whitelist & Per-Router Secret)
 	nasMgr := nas.NewManager(cfg.Secret, cfg.AllowAnyNAS)
 	if cfg.AllowedNAS != "" {
 		nasMgr.LoadFromConfigString(cfg.AllowedNAS)
+	}
+	if mysqlStore, ok := store.(*storage.MySQLStore); ok {
+		if dbClients, err := mysqlStore.LoadNASClients(); err == nil {
+			for _, c := range dbClients {
+				nasMgr.AddClient(&nas.Client{
+					Name:    c.Name,
+					IP:      c.IP,
+					Secret:  c.Secret,
+					CoAPort: 3799,
+				})
+			}
+			if len(dbClients) > 0 {
+				slog.Info("Loaded NAS clients from MySQL radius_clients", "count", len(dbClients))
+			}
+		} else {
+			slog.Warn("Could not load radius_clients from MySQL", "err", err)
+		}
 	}
 
 	// Start Lightweight HTTP Management & Health Server (Port 8085)
@@ -88,7 +120,7 @@ func startHTTPServer(ctx context.Context, cfg *config.Config, store storage.Stor
 					provided = apiKey
 				}
 
-				if provided != cfg.APIToken {
+				if subtle.ConstantTimeCompare([]byte(provided), []byte(cfg.APIToken)) != 1 {
 					w.Header().Set("Content-Type", "application/json")
 					w.WriteHeader(http.StatusUnauthorized)
 					_ = json.NewEncoder(w).Encode(map[string]any{
@@ -105,10 +137,25 @@ func startHTTPServer(ctx context.Context, cfg *config.Config, store storage.Stor
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"status": "ok",
-			"uptime": time.Now().Format(time.RFC3339),
+			"status":          "ok",
+			"engine":          "GoRADIUS",
+			"uptime":          time.Now().Format(time.RFC3339),
+			"auth_port":       cfg.AuthPort,
+			"acct_port":       cfg.AcctPort,
+			"voucher_pattern": cfg.VoucherPattern,
+			"storage_driver":  cfg.StorageDriver,
+			"total_online":    len(store.GetActiveSessions()),
 		})
 	})
+
+	// 1b. Live AAA Telemetry & Fraud Logs (Protected)
+	mux.HandleFunc("/logs", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		logs := store.GetRecentEvents(50)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"logs": logs,
+		})
+	}))
 
 	// 2. Active online sessions list (Protected)
 	mux.HandleFunc("/sessions", requireAuth(func(w http.ResponseWriter, r *http.Request) {
@@ -195,6 +242,7 @@ func startHTTPServer(ctx context.Context, cfg *config.Config, store storage.Stor
 
 		// Mark session terminated in storage
 		_ = store.StopSession(session.SessionID, session.BytesIn, session.BytesOut, session.SessionTime)
+		store.RecordEvent("Disconnect", "Success", session.Username, nasIP, fmt.Sprintf("User kicked via Admin Panel (Session: %s)", session.SessionID))
 
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"success":    true,

@@ -57,4 +57,22 @@ func TestMemoryStore_UserAndSession(t *testing.T) {
 	if purged != 1 {
 		t.Fatalf("expected 1 purged session, got %d", purged)
 	}
+
+	// 8. Test CountActiveSessionsForUser (multi-login prevention)
+	_ = store.StartSession(&storage.Session{
+		SessionID: "sess-device-a",
+		Username:  "n1d842",
+		ClientMAC: "AA:BB:CC:11:22:33",
+		Status:    "active",
+	})
+
+	count, sameDevice := store.CountActiveSessionsForUser("n1d842", "aa-bb-cc-11-22-33")
+	if count != 1 || !sameDevice {
+		t.Fatalf("expected count 1 and sameDevice true for reconnecting device, got %d, %v", count, sameDevice)
+	}
+
+	countDiff, sameDeviceDiff := store.CountActiveSessionsForUser("n1d842", "DD:EE:FF:44:55:66")
+	if countDiff != 1 || sameDeviceDiff {
+		t.Fatalf("expected count 1 and sameDevice false for different device, got %d, %v", countDiff, sameDeviceDiff)
+	}
 }

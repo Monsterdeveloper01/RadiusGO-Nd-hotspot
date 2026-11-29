@@ -1,6 +1,7 @@
-package radius
+	package radius
 
 import (
+	"fmt"
 	"log/slog"
 	"net"
 
@@ -60,6 +61,7 @@ func HandleAcct(store storage.Store, voucherPattern string) radius.HandlerFunc {
 				ClientIP:  clientIPStr,
 				ClientMAC: macAddress,
 			})
+			store.RecordEvent("Accounting-Start", "Success", username, nasIPStr, fmt.Sprintf("Session %s started (MAC: %s, IP: %s)", sessionID, macAddress, clientIPStr))
 
 		case rfc2866.AcctStatusType_Value_InterimUpdate:
 			slog.Debug("Accounting-Interim-Update",
@@ -86,6 +88,7 @@ func HandleAcct(store storage.Store, voucherPattern string) radius.HandlerFunc {
 				"total_duration", sessionTime,
 			)
 			_ = store.StopSession(sessionID, bytesIn, bytesOut, sessionTime)
+			store.RecordEvent("Accounting-Stop", "Success", username, nasIPStr, fmt.Sprintf("Session %s stopped (Duration: %ds)", sessionID, sessionTime))
 		}
 
 		// Always reply with Accounting-Response

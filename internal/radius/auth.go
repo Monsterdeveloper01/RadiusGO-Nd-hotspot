@@ -59,11 +59,20 @@ func (l *AuthRateLimiter) RecordFailure(key string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
+	now := time.Now()
+	if len(l.attempts) > 1000 {
+		for k, v := range l.attempts {
+			if now.Sub(v.firstFailed) > l.window {
+				delete(l.attempts, k)
+			}
+		}
+	}
+
 	att, exists := l.attempts[key]
-	if !exists || time.Since(att.firstFailed) > l.window {
+	if !exists || now.Sub(att.firstFailed) > l.window {
 		l.attempts[key] = &attemptTracker{
 			count:       1,
-			firstFailed: time.Now(),
+			firstFailed: now,
 		}
 		return
 	}
@@ -128,6 +137,15 @@ func HandleAuth(store storage.Store, nasMgr *nas.Manager, voucherPattern string)
 		rateKey := fmt.Sprintf("%s@%s", username, clientIP)
 		if rateLimiter.IsLocked(rateKey) {
 			slog.Warn("Access-Reject: Brute-force rate limit active", "username", username, "nas", clientIP)
+			store.RecordEvent("Access-Reject", "Failed", username, clientIP, "Brute-force cooldown active (1 min)")
+			store.RecordFraudIncident(
+				"bruteforce:"+rateKey,
+				"critical",
+				"GoRADIUS: Percobaan Brute-Force Voucher",
+				fmt.Sprintf("Terdeteksi 10+ kali percobaan login gagal berturut-turut untuk kode '%s' melalui NAS %s.", username, clientIP),
+				fmt.Sprintf("Username: %s | NAS IP: %s", username, clientIP),
+				fmt.Sprintf(`{"username":%q,"nas_ip":%q,"type":"brute_force"}`, username, clientIP),
+			)
 			reject := r.Response(radius.CodeAccessReject)
 			_ = rfc2865.ReplyMessage_AddString(reject, "Too many failed attempts. Cooldown 1 minute.")
 			_ = w.Write(reject)
@@ -138,6 +156,7 @@ func HandleAuth(store storage.Store, nasMgr *nas.Manager, voucherPattern string)
 		if err != nil || !user.IsActive {
 			slog.Warn("Access-Reject: Invalid user or inactive", "username", username)
 			rateLimiter.RecordFailure(rateKey)
+			store.RecordEvent("Access-Reject", "Failed", username, clientIP, "Voucher invalid or expired")
 			reject := r.Response(radius.CodeAccessReject)
 			_ = rfc2865.ReplyMessage_AddString(reject, "Voucher invalid or expired")
 			_ = w.Write(reject)
@@ -173,11 +192,43 @@ func HandleAuth(store storage.Store, nasMgr *nas.Manager, voucherPattern string)
 			if !passwordMatches {
 				slog.Warn("Access-Reject: Password mismatch", "username", username)
 				rateLimiter.RecordFailure(rateKey)
+				store.RecordEvent("Access-Reject", "Failed", username, clientIP, "Invalid password")
 				reject := r.Response(radius.CodeAccessReject)
 				_ = rfc2865.ReplyMessage_AddString(reject, "Invalid password")
 				_ = w.Write(reject)
 				return
 			}
+		}
+
+		// Multi-Login / Shared-Users Enforcement
+		clientMAC := rfc2865.CallingStationID_GetString(r.Packet)
+		maxUsers := user.SharedUsers
+		if maxUsers <= 0 {
+			maxUsers = 1
+		}
+
+		activeCount, isSameDeviceActive := store.CountActiveSessionsForUser(username, clientMAC)
+		if activeCount >= maxUsers && !isSameDeviceActive {
+			slog.Warn("Access-Reject: Shared users limit exceeded",
+				"username", username,
+				"client_mac", clientMAC,
+				"active_count", activeCount,
+				"max_users", maxUsers,
+			)
+			rateLimiter.RecordFailure(rateKey)
+			store.RecordEvent("Fraud-Blocked", "Failed", username, clientIP, fmt.Sprintf("Multi-login blocked from MAC %s (max %d device)", clientMAC, maxUsers))
+			store.RecordFraudIncident(
+				fmt.Sprintf("multilogin:%s:%s", username, clientMAC),
+				"warning",
+				"GoRADIUS: Voucher Dipakai Multi-Device (Sharing)",
+				fmt.Sprintf("Voucher '%s' sedang aktif dipakai perangkat lain, lalu dicoba login ulang dari MAC %s (batas: %d device).", username, clientMAC, maxUsers),
+				fmt.Sprintf("Voucher: %s | Blocked MAC: %s | Active Sessions: %d | Max Allowed: %d | NAS: %s", username, clientMAC, activeCount, maxUsers, clientIP),
+				fmt.Sprintf(`{"username":%q,"blocked_mac":%q,"active_count":%d,"max_users":%d,"nas_ip":%q,"type":"multi_login"}`, username, clientMAC, activeCount, maxUsers, clientIP),
+			)
+			reject := r.Response(radius.CodeAccessReject)
+			_ = rfc2865.ReplyMessage_AddString(reject, fmt.Sprintf("Voucher in use on another device (max %d device)", maxUsers))
+			_ = w.Write(reject)
+			return
 		}
 
 		// Authentication SUCCESS -> Reset rate limiter counter
@@ -203,6 +254,7 @@ func HandleAuth(store storage.Store, nasMgr *nas.Manager, voucherPattern string)
 			"rate_limit", user.RateLimit,
 			"timeout_sec", user.SessionTimeout,
 		)
+		store.RecordEvent("Access-Accept", "Success", username, clientIP, fmt.Sprintf("Login granted (Rate: %s, Timeout: %ds)", user.RateLimit, user.SessionTimeout))
 
 		_ = w.Write(accept)
 	}

@@ -16,6 +16,8 @@ type User struct {
 	Password       string `json:"password"`
 	RateLimit      string `json:"rate_limit"`      // e.g. "5M/5M" (Mikrotik-Rate-Limit)
 	SessionTimeout uint32 `json:"session_timeout"` // in seconds
+	SharedUsers    int    `json:"shared_users"`    // Max concurrent devices allowed (default 1)
+	MACAddress     string `json:"mac_address"`     // Bound MAC if any
 	IsActive       bool   `json:"is_active"`
 }
 
@@ -35,7 +37,18 @@ type Session struct {
 	Status      string    `json:"status"` // "active", "stopped"
 }
 
-// Store defines the interface for RADIUS AAA storage (in-memory, Redis, PostgreSQL)
+// RadiusLog represents an AAA or security event for telemetry
+type RadiusLog struct {
+	ID        int64     `json:"id"`
+	Type      string    `json:"type"`
+	Status    string    `json:"status"`
+	Username  string    `json:"username"`
+	ClientIP  string    `json:"client_ip"`
+	Message   string    `json:"message"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// Store defines the interface for RADIUS AAA storage (in-memory, Redis, MySQL)
 type Store interface {
 	GetUser(username string) (*User, error)
 	StartSession(s *Session) error
@@ -44,5 +57,9 @@ type Store interface {
 	GetActiveSessions() []*Session
 	GetActiveSessionByUsername(username string) (*Session, error)
 	GetActiveSessionByID(sessionID string) (*Session, error)
+	CountActiveSessionsForUser(username, clientMAC string) (int, bool)
 	CleanupStoppedSessions(maxAge time.Duration) int
+	RecordEvent(eventType, status, username, clientIP, message string)
+	GetRecentEvents(limit int) []*RadiusLog
+	RecordFraudIncident(dedupeKey, severity, title, message, technicalDetails string, payloadJSON string)
 }

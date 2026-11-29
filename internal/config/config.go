@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"log/slog"
 	"os"
 	"strconv"
@@ -20,6 +21,25 @@ type Config struct {
 	AllowAnyNAS    bool
 	VoucherPattern string
 	VoucherPrefix  string
+	StorageDriver  string
+	DBHost         string
+	DBPort         int
+	DBDatabase     string
+	DBUsername     string
+	DBPassword     string
+}
+
+func (c *Config) MySQLDSN() string {
+	if c.DBHost == "" || c.DBDatabase == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s:%s@tcp(%s:%d)/%s?parseTime=true&loc=Local",
+		c.DBUsername,
+		c.DBPassword,
+		c.DBHost,
+		c.DBPort,	
+		c.DBDatabase,
+	)
 }
 
 func Load() *Config {
@@ -59,6 +79,25 @@ func Load() *Config {
 		voucherPattern = "n#d###"
 	}
 
+	storageDriver := os.Getenv("STORAGE_DRIVER")
+	if storageDriver == "" {
+		storageDriver = "mysql"
+	}
+	dbHost := os.Getenv("DB_HOST")
+	if dbHost == "" {
+		dbHost = "127.0.0.1"
+	}
+	dbPort := getEnvInt("DB_PORT", 3306)
+	dbDatabase := os.Getenv("DB_DATABASE")
+	if dbDatabase == "" {
+		dbDatabase = "nd-hotspot-v2"
+	}
+	dbUsername := os.Getenv("DB_USERNAME")
+	if dbUsername == "" {
+		dbUsername = "root"
+	}
+	dbPassword := os.Getenv("DB_PASSWORD")
+
 	return &Config{
 		AuthPort:       authPort,
 		AcctPort:       acctPort,
@@ -71,6 +110,12 @@ func Load() *Config {
 		AllowAnyNAS:    allowAnyNAS,
 		VoucherPattern: voucherPattern,
 		VoucherPrefix:  voucherPattern,
+		StorageDriver:  storageDriver,
+		DBHost:         dbHost,
+		DBPort:         dbPort,
+		DBDatabase:     dbDatabase,
+		DBUsername:     dbUsername,
+		DBPassword:     dbPassword,
 	}
 }
 
